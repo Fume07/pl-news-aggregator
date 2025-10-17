@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Premier League Nyhetsaggregator med Varsler</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #101820; color: #f4f4f4; margin: 0; padding: 0; }
+        h1 { text-align: center; padding: 20px; color: #ffd700; }
+        #searchBar { display: block; margin: 20px auto; width: 60%; padding: 10px; font-size: 1em; border-radius: 5px; border: none; }
+        #newsContainer { width: 90%; max-width: 800px; margin: 0 auto; }
+        .news-item { background: #1c2431; border-radius: 5px; padding: 15px; margin-bottom: 15px; }
+        .news-item a { color: #00bcd4; text-decoration: none; }
+        .news-item a:hover { text-decoration: underline; }
+        .source { font-size: 0.9em; color: #a9a9a9; }
+        .time { font-size: 0.8em; color: #808080; }
+        button { display: block; margin: 20px auto; padding: 10px 20px; border: none; border-radius: 5px; background: #00bcd4; color: #fff; cursor: pointer; }
+        button:hover { background: #0199a7; }
+    </style>
+</head>
+<body>
+    <h1>Premier League Nyheter (Live med Varsler)</h1>
+    <button id="notifyBtn">Slå på varsler</button>
+    <input type="text" id="searchBar" placeholder="Søk etter spiller, lag eller nøkkelord..." />
+    <div id="newsContainer">Laster nyheter...</div>
+
+    <script>
+        const feeds = [
+            'https://www.premierleague.com/news/rss',
+            'https://www.bbc.com/sport/football/premier-league/rss.xml',
+            'https://www.skysports.com/rss/12040',
+            'https://www.premierinjuries.com/feed',
+            'https://www.theguardian.com/football/premierleague/rss'
+        ];
+
+        let lastTitle = '';
+
+        async function fetchFeed(url) {
+            const proxy = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
+            const response = await fetch(proxy);
+            const data = await response.json();
+            const parser = new DOMParser();
+            const xml = parser.parseFromString(data.contents, 'text/xml');
+            const items = xml.querySelectorAll('item');
+            return Array.from(items).map(item => ({
+                title: item.querySelector('title')?.textContent,
+                link: item.querySelector('link')?.textContent,
+                pubDate: new Date(item.querySelector('pubDate')?.textContent || Date.now()),
+                source: new URL(url).hostname
+            }));
+        }
+
+        async function loadNews() {
+            const allItems = (await Promise.all(feeds.map(fetchFeed))).flat();
+            allItems.sort((a, b) => b.pubDate - a.pubDate);
+            if (allItems[0].title !== lastTitle && lastTitle !== '') {
+                showNotification(allItems[0].title, allItems[0].link);
+            }
+            lastTitle = allItems[0].title;
+            displayNews(allItems.slice(0, 50));
+        }
+
+        function displayNews(items) {
+            const list = items.map(item => `
+                <div class='news-item'>
+                    <a href='${item.link}' target='_blank'>${item.title}</a>
+                    <div class='source'>Kilde: ${item.source}</div>
+                    <div class='time'>${item.pubDate.toLocaleString()}</div>
+                </div>
+            `).join('');
+            document.getElementById('newsContainer').innerHTML = list;
+        }
+
+        function showNotification(title, link) {
+            if (Notification.permission === 'granted') {
+                const notification = new Notification('Ny Premier League-oppdatering', {
+                    body: title,
+                    icon: 'https://upload.wikimedia.org/wikipedia/en/f/f2/Premier_League_Logo.svg'
+                });
+                notification.onclick = () => window.open(link, '_blank');
+            }
+        }
+
+        document.getElementById('notifyBtn').addEventListener('click', () => {
+            if (Notification.permission === 'granted') {
+                alert('Varsler er allerede aktivert.');
+            } else {
+                Notification.requestPermission().then(permission => {
+                    if (permission === 'granted') {
+                        alert('Varsler aktivert! Du får nå beskjed om nye nyheter.');
+                    }
+                });
+            }
+        });
+
+        document.getElementById('searchBar').addEventListener('input', (e) => {
+            const term = e.target.value.toLowerCase();
+            const items = Array.from(document.querySelectorAll('.news-item'));
+            items.forEach(item => {
+                const visible = item.textContent.toLowerCase().includes(term);
+                item.style.display = visible ? 'block' : 'none';
+            });
+        });
+
+        loadNews();
+        setInterval(loadNews, 30000);
+    </script>
+</body>
+</html>
